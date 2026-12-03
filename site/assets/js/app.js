@@ -1724,7 +1724,7 @@ function wireEvents() {
           ta.remove();
         }
         btn.classList.add("is-copied");
-        btn.textContent = "Copied";
+        btn.textContent = btn.getAttribute("data-copied-label") || "Copied";
       } catch {
         btn.textContent = "Copy failed";
       }
@@ -1793,6 +1793,58 @@ function closeLicensePopup({ persist = true, restoreFocus = true } = {}) {
   lastLicensePopupTrigger = null;
 }
 
+function extractSolanaTxSignature(rawInput) {
+  const trimmed = String(rawInput || "").trim();
+  if (!trimmed) return "";
+
+  const txUrlMatch = trimmed.match(
+    /(?:solscan\.io|explorer\.solana\.com|solana\.fm|solanabeach\.io)\/tx\/([1-9A-HJ-NP-Za-km-z]{32,128})/i,
+  );
+  if (txUrlMatch?.[1]) {
+    return txUrlMatch[1];
+  }
+
+  const candidate = trimmed.replace(/[?#].*$/, "").trim();
+  if (/^[1-9A-HJ-NP-Za-km-z]{32,128}$/.test(candidate)) {
+    return candidate;
+  }
+
+  return "";
+}
+
+function buildLicenseProofIssueUrl({ githubUser, txSignature }) {
+  const wallet = "3HvUMCUSSHEdtA35UuD4J7mbgpTxJ7LgT2X7GfdzvBdm";
+  const cleanHandle = String(githubUser || "")
+    .trim()
+    .replace(/^@+/, "");
+  const solscanTxUrl = `https://solscan.io/tx/${txSignature}`;
+  const shortSig = txSignature.length > 14 ? `${txSignature.slice(0, 10)}…` : txSignature;
+
+  const title = cleanHandle
+    ? `[License Proof] Solana Commercial License — @${cleanHandle}`
+    : `[License Proof] Solana Commercial License — ${shortSig}`;
+
+  const bodyLines = [
+    "### Trading Bauhaus Commercial License Proof",
+    "",
+    "- **License:** `LicenseRef-TradingBauhaus-Commercial-1.0`",
+    `- **GitHub Username:** ${cleanHandle ? `@${cleanHandle}` : "_Not provided_"}`,
+    `- **Recipient Wallet (Verified):** \`${wallet}\``,
+    `- **Transaction Signature:** \`${txSignature}\``,
+    `- **Solscan Proof:** ${solscanTxUrl}`,
+    "",
+    "_Submitted via the Trading Bauhaus Solana License modal._",
+  ];
+
+  const params = new URLSearchParams({
+    title,
+    labels: "license,solana",
+    body: bodyLines.join("\n"),
+  });
+
+  return `https://github.com/annoris/trading-bauhaus-journal/issues/new?${params.toString()}`;
+}
+
 function wireLicensePopup() {
   const dialog = document.getElementById("license-popup");
   if (!dialog) return;
@@ -1815,6 +1867,49 @@ function wireLicensePopup() {
     closeLicensePopup({ persist: true, restoreFocus: false });
     setActiveView("settings");
     window.scrollTo({ top: 0, behavior: "auto" });
+  });
+
+  const proofForm = document.getElementById("license-proof-form");
+  const proofGithubInput = document.getElementById("license-proof-github");
+  const proofTxInput = document.getElementById("license-proof-tx");
+  const proofPreview = document.getElementById("license-proof-preview");
+  const proofPreviewLink = document.getElementById("license-proof-preview-link");
+
+  const syncProofPreview = () => {
+    if (!proofTxInput || !proofPreview || !proofPreviewLink) return;
+    const sig = extractSolanaTxSignature(proofTxInput.value);
+    if (sig) {
+      const url = `https://solscan.io/tx/${sig}`;
+      proofPreviewLink.href = url;
+      proofPreviewLink.textContent = url;
+      proofPreview.hidden = false;
+      proofTxInput.setCustomValidity("");
+    } else {
+      proofPreview.hidden = true;
+      proofPreviewLink.removeAttribute("href");
+      proofPreviewLink.textContent = "";
+    }
+  };
+
+  proofTxInput?.addEventListener("input", syncProofPreview);
+
+  proofForm?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!proofTxInput) return;
+    const sig = extractSolanaTxSignature(proofTxInput.value);
+    if (!sig) {
+      proofTxInput.setCustomValidity(
+        "Enter a valid Solana transaction signature or Solscan tx URL.",
+      );
+      proofTxInput.reportValidity();
+      return;
+    }
+    proofTxInput.setCustomValidity("");
+    const issueUrl = buildLicenseProofIssueUrl({
+      githubUser: proofGithubInput?.value || "",
+      txSignature: sig,
+    });
+    window.open(issueUrl, "_blank", "noopener,noreferrer");
   });
 
   dialog.addEventListener("click", (e) => {
